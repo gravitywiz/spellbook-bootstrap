@@ -111,6 +111,7 @@ class Bootstrap {
 
 	public function register_notice_hooks() {
 		add_action( 'admin_notices', [ $this, 'maybe_register_spellbook_notice' ], 10 );
+		add_action( 'network_admin_notices', [ $this, 'maybe_register_spellbook_notice' ], 10 );
 
 		// Make sure that the spellbook notice is only rendered one time, not once per
 		// plugin in which spellbook bootstrap is installed.
@@ -131,7 +132,8 @@ class Bootstrap {
 	 */
 	public function display_dependency_warning_after_plugin_row( $plugin_file, $plugin_data ) {
 
-		if ( self::is_spellbook_installed() && self::is_spellbook_active() ) {
+		$spellbook_plugin = self::get_spellbook_plugin();
+		if ( $spellbook_plugin && self::is_plugin_active( $spellbook_plugin ) ) {
 			return;
 		}
 
@@ -163,7 +165,7 @@ class Bootstrap {
 						<div class="update-message notice inline notice-error notice-alt">
 							<p>
 								<?php
-								$activation_link = self::get_spellbook_activation_link();
+								$activation_link = self::get_spellbook_activation_link( $spellbook_plugin );
 
 								if ( $activation_link ) {
 									printf(
@@ -171,7 +173,7 @@ class Bootstrap {
 										esc_html__( 'This plugin requires Spellbook. Spellbook is installed but not active. %1$sActivate Spellbook%2$s', 'spellbook' ),
 										'<a href="' . esc_url( $activation_link ) . '">', '</a>'
 									);
-								} elseif ( self::is_spellbook_installed() ) {
+								} elseif ( $spellbook_plugin ) {
 									esc_html_e( 'This plugin requires Spellbook. Spellbook is installed but not active. Please ask a site administrator to activate it.', 'spellbook' );
 								} else {
 									printf(
@@ -206,38 +208,47 @@ class Bootstrap {
 	}
 
 	/**
-	 * Checks whether the Spellbook plugin is active.
+	 * Finds Spellbook by its headers, even if its plugin directory was renamed.
+	 * Prefer an active copy in the current admin context, then the standard path.
 	 *
-	 * @return bool Whether Spellbook is active.
+	 * @return string|null Plugin basename, or null when Spellbook is not installed.
 	 */
-	private static function is_spellbook_active() {
-		return self::is_plugin_active( WP_PLUGIN_DIR . '/spellbook/spellbook.php' );
+	private static function get_spellbook_plugin() {
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		$installed = null;
+		foreach ( get_plugins() as $plugin_file => $plugin_data ) {
+			if ( 'Spellbook' !== $plugin_data['Name'] && 'spellbook' !== $plugin_data['TextDomain'] ) {
+				continue;
+			}
+
+			if ( self::is_plugin_active( $plugin_file ) ) {
+				return $plugin_file;
+			}
+
+			if ( null === $installed || 'spellbook/spellbook.php' === $plugin_file ) {
+				$installed = $plugin_file;
+			}
+		}
+
+		return $installed;
 	}
 
 	/**
-	 * Checks whether the Spellbook plugin is installed.
+	 * Returns a nonced URL for activating Spellbook when the current user can.
 	 *
-	 * @return bool Whether Spellbook is installed.
-	 */
-	private static function is_spellbook_installed() {
-		return file_exists( WP_PLUGIN_DIR . '/spellbook/spellbook.php' );
-	}
-
-	/**
-	 * Returns a nonced URL for activating Spellbook, if it is installed, inactive,
-	 * and the current user is allowed to activate plugins.
-	 *
+	 * @param string|null $plugin Installed Spellbook plugin basename.
 	 * @return string|null The activation URL, or null if activation is not possible here.
 	 */
-	private static function get_spellbook_activation_link() {
-		if ( ! self::is_spellbook_installed() || self::is_spellbook_active() ) {
+	private static function get_spellbook_activation_link( $plugin ) {
+		if ( ! $plugin || self::is_plugin_active( $plugin ) || ! current_user_can( 'activate_plugin', $plugin ) ) {
 			return null;
 		}
 
-		$plugin  = 'spellbook/spellbook.php';
 		$network = is_network_admin();
-
-		if ( ! current_user_can( $network ? 'manage_network_plugins' : 'activate_plugins' ) ) {
+		if ( ( $network && ! current_user_can( 'manage_network_plugins' ) ) || ( ! $network && is_multisite() && is_network_only_plugin( $plugin ) ) ) {
 			return null;
 		}
 
@@ -286,11 +297,12 @@ class Bootstrap {
 	 * @return void
 	 */
 	public function maybe_register_spellbook_notice() {
-		if ( ! is_admin() ) {
+		if ( ! is_admin() || ! self::is_plugin_active( $this->_root_file ) ) {
 			return;
 		}
 
-		if ( self::is_spellbook_installed() && self::is_spellbook_active() ) {
+		$spellbook_plugin = self::get_spellbook_plugin();
+		if ( $spellbook_plugin && self::is_plugin_active( $spellbook_plugin ) ) {
 			return;
 		}
 
@@ -331,8 +343,8 @@ class Bootstrap {
 		$notice_level = self::get_notice_level();
 		$classes      = $notice_level === 'error' ? 'notice notice-error gf-notice' : 'notice notice-warning';
 
-		$activation_link = self::get_spellbook_activation_link();
-		$is_installed    = self::is_spellbook_installed();
+		$spellbook_plugin = self::get_spellbook_plugin();
+		$activation_link  = self::get_spellbook_activation_link( $spellbook_plugin );
 
 		$download_link = sprintf(
 			'<a href="%s" target="_blank" rel="noopener noreferrer">here</a>',
@@ -383,7 +395,7 @@ class Bootstrap {
 					esc_html__( 'activate it now', 'spellbook' )
 				)
 			);
-		} elseif ( $is_installed ) {
+		} elseif ( $spellbook_plugin ) {
 			$message = sprintf(
 				// translators: %1$s: comma-separated list of plugin names.
 				_n(
