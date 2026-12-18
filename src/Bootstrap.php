@@ -163,11 +163,23 @@ class Bootstrap {
 						<div class="update-message notice inline notice-error notice-alt">
 							<p>
 								<?php
-								printf(
-									// translators: Placeholders are opening and closing anchor tags to link to the Gravity Wiz website.
-									esc_html__( 'This plugin requires Spellbook. Activate it now or %1$sinstall it today!%2$s', 'spellbook' ),
-									'<a href="https://gravitywiz.com/documentation/spellbook/#installation-instructions">', '</a>'
-								);
+								$activation_link = self::get_spellbook_activation_link();
+
+								if ( $activation_link ) {
+									printf(
+										// translators: Placeholders are opening and closing anchor tags linking to the plugin activation URL.
+										esc_html__( 'This plugin requires Spellbook. Spellbook is installed but not active. %1$sActivate Spellbook%2$s', 'spellbook' ),
+										'<a href="' . esc_url( $activation_link ) . '">', '</a>'
+									);
+								} elseif ( self::is_spellbook_installed() ) {
+									esc_html_e( 'This plugin requires Spellbook. Spellbook is installed but not active. Please ask a site administrator to activate it.', 'spellbook' );
+								} else {
+									printf(
+										// translators: Placeholders are opening and closing anchor tags to link to the Gravity Wiz website.
+										esc_html__( 'This plugin requires Spellbook. %1$sInstall it today!%2$s', 'spellbook' ),
+										'<a href="https://gravitywiz.com/documentation/spellbook/#installation-instructions">', '</a>'
+									);
+								}
 								?>
 							</p>
 						</div>
@@ -209,6 +221,35 @@ class Bootstrap {
 	 */
 	private static function is_spellbook_installed() {
 		return file_exists( WP_PLUGIN_DIR . '/spellbook/spellbook.php' );
+	}
+
+	/**
+	 * Returns a nonced URL for activating Spellbook, if it is installed, inactive,
+	 * and the current user is allowed to activate plugins.
+	 *
+	 * @return string|null The activation URL, or null if activation is not possible here.
+	 */
+	private static function get_spellbook_activation_link() {
+		if ( ! self::is_spellbook_installed() || self::is_spellbook_active() ) {
+			return null;
+		}
+
+		$plugin  = 'spellbook/spellbook.php';
+		$network = is_network_admin();
+
+		if ( ! current_user_can( $network ? 'manage_network_plugins' : 'activate_plugins' ) ) {
+			return null;
+		}
+
+		$url = add_query_arg(
+			[
+				'action' => 'activate',
+				'plugin' => rawurlencode( $plugin ),
+			],
+			$network ? network_admin_url( 'plugins.php' ) : admin_url( 'plugins.php' )
+		);
+
+		return wp_nonce_url( $url, 'activate-plugin_' . $plugin );
 	}
 
 	/**
@@ -290,6 +331,9 @@ class Bootstrap {
 		$notice_level = self::get_notice_level();
 		$classes      = $notice_level === 'error' ? 'notice notice-error gf-notice' : 'notice notice-warning';
 
+		$activation_link = self::get_spellbook_activation_link();
+		$is_installed    = self::is_spellbook_installed();
+
 		$download_link = sprintf(
 			'<a href="%s" target="_blank" rel="noopener noreferrer">here</a>',
 			esc_url( 'https://gravitywiz.com/documentation/spellbook/#installation-instructions' )
@@ -323,17 +367,46 @@ class Bootstrap {
 			);
 		}
 
-		$message = sprintf(
-			// translators: %1$s: comma-separated list of plugin names. %2$s: download link HTML.
-			_n(
-				'%1$s requires Spellbook. You can download Spellbook %2$s (it&#039;s free!).',
-				'%1$s require Spellbook. You can download Spellbook %2$s (it&#039;s free!).',
-				$count,
-				'spellbook'
-			),
-			$plugin_list,
-			$download_link
-		);
+		if ( $activation_link ) {
+			$message = sprintf(
+				// translators: %1$s: comma-separated list of plugin names. %2$s: activation link HTML.
+				_n(
+					'%1$s requires Spellbook. Spellbook is installed but not active &mdash; %2$s.',
+					'%1$s require Spellbook. Spellbook is installed but not active &mdash; %2$s.',
+					$count,
+					'spellbook'
+				),
+				$plugin_list,
+				sprintf(
+					'<a href="%s">%s</a>',
+					esc_url( $activation_link ),
+					esc_html__( 'activate it now', 'spellbook' )
+				)
+			);
+		} elseif ( $is_installed ) {
+			$message = sprintf(
+				// translators: %1$s: comma-separated list of plugin names.
+				_n(
+					'%1$s requires Spellbook. Spellbook is installed but not active. Please ask a site administrator to activate it.',
+					'%1$s require Spellbook. Spellbook is installed but not active. Please ask a site administrator to activate it.',
+					$count,
+					'spellbook'
+				),
+				$plugin_list
+			);
+		} else {
+			$message = sprintf(
+				// translators: %1$s: comma-separated list of plugin names. %2$s: download link HTML.
+				_n(
+					'%1$s requires Spellbook. You can download Spellbook %2$s (it&#039;s free!).',
+					'%1$s require Spellbook. You can download Spellbook %2$s (it&#039;s free!).',
+					$count,
+					'spellbook'
+				),
+				$plugin_list,
+				$download_link
+			);
+		}
 
 		printf(
 			'<div class="%s"><p>%s</p></div>',
